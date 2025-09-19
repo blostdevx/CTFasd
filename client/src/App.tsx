@@ -16,6 +16,7 @@ import HintsPanel from "./components/HintsPanel";
 import FlagSubmission from "./components/FlagSubmission";
 import CreditsScreen from "./components/CreditsScreen";
 import AdminPanel from "./components/AdminPanel";
+import AudioControls from "./components/AudioControls";
 
 // Control mappings for 3D navigation
 const controls = [
@@ -135,6 +136,7 @@ function App() {
   return (
     <div className="w-screen h-screen overflow-hidden bg-black text-cyan-400 font-mono">
       {renderPhase()}
+      {isAuthenticated && <AudioControls />}
     </div>
   );
 }

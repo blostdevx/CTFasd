@@ -21,22 +21,64 @@ interface BuildingProps {
 const Building = ({ position, height, width, depth, color, sectorId, isHacked, isSelected, onClick }: BuildingProps) => {
   const meshRef = useRef<THREE.Mesh>(null);
   const [hovered, setHovered] = useState(false);
+  const [blackoutTime, setBlackoutTime] = useState<number | null>(null);
 
+  // Track when this sector gets hacked for blackout animation
+  const prevHacked = useRef(isHacked);
+  
+  // Pre-calculate random positions for particles to avoid re-render issues
+  const particlePositions = useMemo(() => 
+    [...Array(8)].map(() => ({
+      x: position[0] + (Math.random() - 0.5) * width * 2,
+      y: position[1] + Math.random() * height,
+      z: position[2] + (Math.random() - 0.5) * depth * 2,
+      opacity: Math.random() * 0.8 + 0.2
+    })), [position, width, height, depth]
+  );
+  
   useFrame((state) => {
     if (!meshRef.current) return;
     
-    // Glowing effect animation
     const time = state.clock.getElapsedTime();
-    const intensity = isHacked ? 0.3 : (hovered || isSelected) ? 0.8 : 0.5;
     
-    // Animate building with subtle floating effect
-    meshRef.current.position.y = position[1] + (isHacked ? 0 : Math.sin(time + position[0]) * 0.1);
+    // Trigger blackout animation when sector gets hacked
+    if (isHacked && !prevHacked.current) {
+      setBlackoutTime(time);
+    }
+    prevHacked.current = isHacked;
     
+    // Blackout animation effect
+    let blackoutEffect = 1;
+    if (blackoutTime !== null && time - blackoutTime < 2) {
+      const progress = (time - blackoutTime) / 2;
+      blackoutEffect = Math.sin(progress * Math.PI * 8) * (1 - progress) * 0.5 + 0.5;
+    }
+    
+    // Calculate lighting intensity
+    const baseIntensity = isHacked ? 0.1 : (hovered || isSelected) ? 0.8 : 0.5;
+    const intensity = baseIntensity * blackoutEffect;
+    
+    // Animate building with subtle floating effect (stop when hacked)
+    if (!isHacked) {
+      meshRef.current.position.y = position[1] + Math.sin(time + position[0]) * 0.1;
+    } else {
+      meshRef.current.position.y = position[1];
+    }
+    
+    // Dynamic material effects
     if (meshRef.current.material instanceof THREE.MeshStandardMaterial) {
-      meshRef.current.material.emissive.setHex(
-        isHacked ? 0x330000 : hovered || isSelected ? 0x004466 : 0x002233
-      );
-      meshRef.current.material.emissiveIntensity = intensity;
+      if (isHacked) {
+        // Red hacked color with blackout flicker
+        const flickerIntensity = Math.sin(time * 3) * 0.1 + 0.2;
+        meshRef.current.material.emissive.setHex(0x330000);
+        meshRef.current.material.emissiveIntensity = flickerIntensity * blackoutEffect;
+      } else {
+        // Normal cyan glow
+        meshRef.current.material.emissive.setHex(
+          hovered || isSelected ? 0x004466 : 0x002233
+        );
+        meshRef.current.material.emissiveIntensity = intensity;
+      }
     }
   });
 
@@ -88,6 +130,37 @@ const Building = ({ position, height, width, depth, color, sectorId, isHacked, i
               transparent 
               opacity={0.1}
               side={THREE.BackSide}
+            />
+          </mesh>
+        </>
+      )}
+      
+      {/* Blackout effect particles */}
+      {blackoutTime !== null && (
+        <>
+          {/* Electric arc effects */}
+          {particlePositions.map((particle, i) => (
+            <mesh
+              key={`arc-${i}`}
+              position={[particle.x, particle.y, particle.z]}
+            >
+              <sphereGeometry args={[0.05]} />
+              <meshBasicMaterial 
+                color="#ffffff" 
+                transparent
+                opacity={particle.opacity}
+              />
+            </mesh>
+          ))}
+          
+          {/* Shockwave effect */}
+          <mesh position={[position[0], position[1] - 0.5, position[2]]}>
+            <ringGeometry args={[width, width * 1.5, 16]} />
+            <meshBasicMaterial 
+              color="#ff0040" 
+              transparent
+              opacity={0.3}
+              side={THREE.DoubleSide}
             />
           </mesh>
         </>
