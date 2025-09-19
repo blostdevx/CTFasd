@@ -18,15 +18,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "Username and password required" });
       }
 
-      // Simple authentication logic - in production, use proper hashing
-      const isAdmin = adminCode === process.env.ADMIN_CODE || adminCode === "admin123";
-      
       // For CTF demo purposes, accept any valid-looking credentials
       if (username.length >= 3 && password.length >= 3) {
+        // Find or create user in database
+        let user = await storage.getUserByUsername(username);
+        
+        if (!user) {
+          // Create new user
+          const isAdmin = adminCode === process.env.ADMIN_CODE || adminCode === "admin123";
+          user = await storage.createUser({
+            username,
+            password, // In production, hash this
+            isAdmin
+          });
+        }
+
+        // Set user session
+        req.session.userId = user.id;
+        req.session.username = user.username;
+        req.session.isAdmin = user.isAdmin;
+
         return res.json({
           success: true,
-          username,
-          isAdmin,
+          username: user.username,
+          userId: user.id,
+          isAdmin: user.isAdmin || false,
           message: "Authentication successful"
         });
       }
@@ -42,6 +58,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/ctf/submit-flag", async (req, res) => {
     try {
       const { sector, flag } = req.body;
+      
+      // Get user ID from session
+      const userId = req.session?.userId;
+      if (!userId) {
+        return res.status(401).json({ 
+          success: false, 
+          message: "Please log in to submit flags" 
+        });
+      }
 
       if (!sector || !flag) {
         return res.status(400).json({ 
@@ -50,34 +75,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Simple flag validation - in production, use a database with real flags
-      // For demo purposes, accept flags in the format: flag{sector_name} or ctf{sector_name}
-      const validFlags = [
-        `flag{${sector.toLowerCase()}}`,
-        `ctf{${sector.toLowerCase()}}`,
-        `FLAG{${sector.toUpperCase()}}`,
-        `CTF{${sector.toUpperCase()}}`,
-        // Some example flags for testing
-        "flag{neural_nexus}",
-        "ctf{cyber_grid}",
-        "flag{quantum_hack}",
-        "ctf{matrix_breach}",
-        "flag{data_stream}",
-        "flag{system_override}",
-        "ctf{neural_link}",
-        "flag{nexus_core}",
-        "flag{grid_access}",
-        "ctf{sector_breach}"
-      ];
+      // Use database storage to validate flag
+      const isValid = await storage.submitFlag(userId, sector, flag.trim());
 
-      const isValidFlag = validFlags.some(validFlag => 
-        flag.toLowerCase().includes(validFlag.toLowerCase()) ||
-        validFlag.toLowerCase().includes(flag.toLowerCase())
-      );
-
-      if (isValidFlag) {
-        // Broadcast success to all connected clients via WebSocket
-        // This will be handled by the WebSocket server
+      if (isValid) {
         return res.json({
           success: true,
           message: "Sector captured successfully!",
@@ -129,15 +130,63 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Get user's hacked sectors
+  app.get("/api/ctf/hacked-sectors", async (req, res) => {
+    try {
+      const userId = req.session?.userId;
+      if (!userId) {
+        return res.status(401).json({ 
+          success: false, 
+          message: "Please log in to view progress" 
+        });
+      }
+      
+      const hackedSectors = await storage.getHackedSectors(userId);
+      
+      return res.json({
+        success: true,
+        hackedSectors
+      });
+    } catch (error) {
+      console.error("Get hacked sectors error:", error);
+      return res.status(500).json({ message: "Server error" });
+    }
+  });
+
+  // Get all sectors
+  app.get("/api/ctf/sectors", async (req, res) => {
+    try {
+      const sectors = await storage.getAllSectors();
+      return res.json({
+        success: true,
+        sectors
+      });
+    } catch (error) {
+      console.error("Get sectors error:", error);
+      return res.status(500).json({ message: "Server error" });
+    }
+  });
+
   // Get CTF statistics
   app.get("/api/ctf/stats", async (req, res) => {
     try {
-      // Return basic CTF statistics
+      const userId = req.session?.userId;
+      if (!userId) {
+        return res.status(401).json({ 
+          success: false, 
+          message: "Please log in to view stats" 
+        });
+      }
+      
+      const sectors = await storage.getAllSectors();
+      const hackedSectors = await storage.getHackedSectors(userId);
+      
       return res.json({
-        totalSectors: 64,
+        totalSectors: sectors.length,
+        hackedSectors: hackedSectors.length,
         connectedUsers: 1, // This would be tracked by WebSocket server
         hintsCount: 0,
-        averageProgress: 0,
+        averageProgress: hackedSectors.length / sectors.length,
         timeRemaining: "unlimited"
       });
     } catch (error) {

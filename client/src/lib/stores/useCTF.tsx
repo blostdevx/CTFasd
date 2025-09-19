@@ -69,6 +69,7 @@ interface CTFState {
   initializeAudio: () => void;
   addHint: (hint: Hint) => void;
   updateStats: (stats: Partial<FinalStats>) => void;
+  refreshHackedSectors: () => Promise<void>;
 }
 
 export const useCTF = create<CTFState>()(
@@ -107,6 +108,7 @@ export const useCTF = create<CTFState>()(
         const response = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
           body: JSON.stringify({ username, password, adminCode })
         });
         
@@ -123,6 +125,9 @@ export const useCTF = create<CTFState>()(
           // Generate random IP for this session
           const ip = `${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`;
           set({ ipAddress: ip });
+          
+          // Immediately fetch user's progress after successful login
+          get().refreshHackedSectors();
           
         } else {
           set({ loginError: data.message || "Authentication failed" });
@@ -158,19 +163,19 @@ export const useCTF = create<CTFState>()(
         const response = await fetch('/api/ctf/submit-flag', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
           body: JSON.stringify({ sector, flag })
         });
         
         const data = await response.json();
         
         if (data.success) {
-          set(state => ({
-            hackedSectors: [...state.hackedSectors, sector]
-          }));
+          // Refresh hacked sectors from database
+          await get().refreshHackedSectors();
           
           // Check if all sectors are hacked
           const { hackedSectors, totalSectors } = get();
-          if (hackedSectors.length + 1 >= totalSectors) {
+          if (hackedSectors.length >= totalSectors) {
             setTimeout(() => set({ phase: "outro_video" }), 2000);
           }
         }
@@ -226,6 +231,21 @@ export const useCTF = create<CTFState>()(
               ...stats
             }
       }));
+    },
+    
+    refreshHackedSectors: async () => {
+      try {
+        const response = await fetch('/api/ctf/hacked-sectors', {
+          credentials: 'include'
+        });
+        const data = await response.json();
+        
+        if (data.success) {
+          set({ hackedSectors: data.hackedSectors });
+        }
+      } catch (error) {
+        console.error("Failed to refresh hacked sectors:", error);
+      }
     }
   }))
 );
