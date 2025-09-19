@@ -4,7 +4,7 @@ import { Text, useKeyboardControls } from "@react-three/drei";
 import { useCTF } from "../lib/stores/useCTF";
 import { useAudio } from "../lib/stores/useAudio";
 import * as THREE from "three";
-import { motion } from "framer-motion-3d";
+// Using Three.js objects directly for 3D motion instead of framer-motion-3d
 
 interface BuildingProps {
   position: [number, number, number];
